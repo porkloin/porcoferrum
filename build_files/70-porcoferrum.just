@@ -144,14 +144,19 @@ setup-anticheat:
         echo "asks for it. Pick 'Enroll MOK', then 'Continue', then 'Yes', and type the password."
         sudo mokutil --import "${cert}"
     fi
-    rpm-ostree kargs --append-if-missing=lockdown=integrity --append-if-missing=sysctl.kernel.kexec_load_disabled=1
+    # Epic's own steps for rpm-ostree systems. EAC reads the IOMMU settings off the kernel command line, and wants
+    # intel_iommu=on even on AMD, where it does nothing.
+    rpm-ostree kargs --append-if-missing=lockdown=integrity --append-if-missing=sysctl.kernel.kexec_load_disabled=1 \
+        --append-if-missing=iommu.passthrough=0 --append-if-missing=intel_iommu=on \
+        --delete-if-present=iommu=pt --delete-if-present=iommu.passthrough=1 --delete-if-present=amd_iommu=pt
     echo
     echo "Reboot, enroll the key if asked, and turn on Secure Boot in your firmware settings (with TPM 2.0 and IOMMU,"
     echo "often called fTPM/PTT and AMD-Vi/VT-d). Then check with: zjust check-anticheat"
 
 # Undo setup-anticheat's kernel arguments (the enrolled key stays: it's harmless)
 disable-anticheat:
-    rpm-ostree kargs --delete-if-present=lockdown=integrity --delete-if-present=sysctl.kernel.kexec_load_disabled=1
+    rpm-ostree kargs --delete-if-present=lockdown=integrity --delete-if-present=sysctl.kernel.kexec_load_disabled=1 \
+        --delete-if-present=iommu.passthrough=0 --delete-if-present=intel_iommu=on
 
 # Requirements: https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2 (adapted from Bazzite's
 # ujust check-anticheat)
@@ -178,6 +183,8 @@ check-anticheat:
     check "IOMMU enabled, passthrough off" \
         'compgen -G "/sys/class/iommu/*" >/dev/null && ! grep -Eq " (iommu=(pt|off)|iommu.passthrough=1|amd_iommu=(pt|off)|intel_iommu=off) " <<<"${cmdline}"' \
         "enable AMD-Vi/VT-d in firmware and drop any passthrough kernel argument"
+    check "IOMMU kernel arguments" '[[ "${cmdline}" == *" iommu.passthrough=0 "* && "${cmdline}" == *" intel_iommu=on "* ]]' \
+        "run setup-anticheat"
     check "Kernel lockdown (integrity)" 'grep -Eq "\[(integrity|confidentiality)\]" /sys/kernel/security/lockdown' \
         "run setup-anticheat"
     check "Kexec disabled" '[[ "$(cat /proc/sys/kernel/kexec_load_disabled)" == 1 ]]' "run setup-anticheat"
