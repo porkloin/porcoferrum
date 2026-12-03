@@ -1,9 +1,14 @@
 # Both stages below build FROM this, so it lives in one place.
 ARG BASE_IMAGE=ghcr.io/zirconium-dev/zirconium-jackrabbit:latest
+# jackrabbit's OGC kernel, signed by Universal Blue for Secure Boot (see build_files/kernel.sh). Its Fedora release
+# must match the base's.
+ARG AKMODS_IMAGE=ghcr.io/ublue-os/akmods:ogc-45-x86_64
 
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx
 COPY build_files /
+
+FROM ${AKMODS_IMAGE} AS akmods
 
 ### MATERIA
 ## Release binary, verified against the pinned checksum.
@@ -43,6 +48,14 @@ COPY image/ /
 COPY cosign.pub /etc/pki/containers/porcoferrum.pub
 COPY --from=materia /tmp/materia/out/bin/materia /usr/bin/materia
 COPY --from=materia /tmp/materia/out/man/ /usr/share/man/
+
+### KERNEL
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+  --mount=type=bind,from=akmods,source=/,target=/akmods \
+  --mount=type=cache,dst=/var/cache \
+  --mount=type=cache,dst=/var/log \
+  --mount=type=tmpfs,dst=/tmp \
+  /ctx/kernel.sh
 
 ### MODIFICATIONS
 ## make modifications desired in your image and install packages by modifying the build.sh script

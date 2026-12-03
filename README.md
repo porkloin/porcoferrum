@@ -12,6 +12,23 @@ Beyond that, adds a few non-flatpak'd apps that I prefer to use, including:
 
 [My niri settings](build_files/niri/porcoferrum.kdl) are layered over Zirconium's, and `niri-hdr on|off|toggle` switches HDR.
 
+## Secure Boot and Easy Anti-Cheat
+
+Jackrabbit's kernel isn't signed, so Secure Boot doesn't work and Easy Anti-Cheat games won't run.
+This image uses the same kernel, but the copy [Universal Blue](https://github.com/ublue-os/akmods) signs (Bazzite uses
+it too). Epic trusts that key.
+
+Xbox wireless dongles use Universal Blue's xone driver instead of xonedo, because xonedo isn't signed.
+
+To set it up:
+
+1. `zjust setup-anticheat`, then reboot. A blue screen asks you to enroll a key: do it.
+2. Turn on Secure Boot, TPM 2.0 and IOMMU in your BIOS.
+3. `zjust check-anticheat` shows what's still missing.
+
+`setup-anticheat` turns on kernel lockdown. Lockdown blocks hibernation, unsigned drivers and undervolting tools.
+`zjust disable-anticheat` turns it off.
+
 ## Image signature
 
 Updates must be signed with `cosign.pub`. Existing installs switch once:

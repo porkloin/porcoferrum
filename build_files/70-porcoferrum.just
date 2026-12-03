@@ -129,3 +129,57 @@ setup-materia URL HOSTNAME="" *REMOTES:
     else
         echo "Later: systemctl --user enable --now materia-update.timer"
     fi
+
+# Enrolls Universal Blue's kernel key (it signs this image's kernel, and Epic trusts it), and turns on kernel lockdown
+# and kexec blocking. Lockdown also blocks unsigned kernel modules, hibernation and tools that poke MSRs (undervolting).
+# Prepare this machine for Easy Anti-Cheat Linux v2 games (undo: disable-anticheat)
+setup-anticheat:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cert=/etc/pki/akmods/certs/akmods-ublue.der
+    if mokutil --test-key "${cert}" 2>&1 | grep -q "already enrolled"; then
+        echo "Universal Blue's key is already enrolled."
+    else
+        echo "Enrolling Universal Blue's key. Choose a one-time password: at the next boot, the blue MOK manager screen"
+        echo "asks for it. Pick 'Enroll MOK', then 'Continue', then 'Yes', and type the password."
+        sudo mokutil --import "${cert}"
+    fi
+    rpm-ostree kargs --append-if-missing=lockdown=integrity --append-if-missing=sysctl.kernel.kexec_load_disabled=1
+    echo
+    echo "Reboot, enroll the key if asked, and turn on Secure Boot in your firmware settings (with TPM 2.0 and IOMMU,"
+    echo "often called fTPM/PTT and AMD-Vi/VT-d). Then check with: zjust check-anticheat"
+
+# Undo setup-anticheat's kernel arguments (the enrolled key stays: it's harmless)
+disable-anticheat:
+    rpm-ostree kargs --delete-if-present=lockdown=integrity --delete-if-present=sysctl.kernel.kexec_load_disabled=1
+
+# Requirements: https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2 (adapted from Bazzite's
+# ujust check-anticheat)
+# Check this machine against Easy Anti-Cheat Linux v2's requirements
+check-anticheat:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    known='Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA'
+    failed=0
+    check() { if eval "$2"; then echo "[PASS] $1"; else echo "[FAIL] $1${3:+: $3}"; failed=1; fi; }
+    cmdline=" $(cat /proc/cmdline) "
+    kernel="/usr/lib/modules/$(uname -r)/vmlinuz"
+    signer="$(sbverify --list "${kernel}" 2>/dev/null | sed -n 's/^ *- subject: *//p' | head -n1)"
+    unknown_moks="$(mokutil --list-enrolled 2>/dev/null | sed -n 's/^ *Subject: *//p' | grep -Ev "${known}")"
+
+    check "Secure Boot enabled" '[[ "$(mokutil --sb-state 2>&1)" == *"SecureBoot enabled"* ]]' \
+        "turn it on in your firmware settings (run setup-anticheat first)"
+    check "Kernel signed by a well-known key" 'grep -Eq "${known}" <<<"${signer}"' "signer: ${signer:-none}"
+    check "Only well-known Machine Owner Keys" '[[ -z "${unknown_moks}" ]]' "also enrolled: ${unknown_moks//$'\n'/; }"
+    check "All loaded modules signed" '(( ($(cat /proc/sys/kernel/tainted) & 8192) == 0 ))' \
+        "an unsigned module was loaded this boot"
+    check "TPM 2.0" '[[ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" == 2 ]]' "enable fTPM/PTT in firmware"
+    check "Measured boot" '[[ -e /sys/kernel/security/tpm0/binary_bios_measurements ]]' "no TPM boot event log"
+    check "IOMMU enabled, passthrough off" \
+        'compgen -G "/sys/class/iommu/*" >/dev/null && ! grep -Eq " (iommu=(pt|off)|iommu.passthrough=1|amd_iommu=(pt|off)|intel_iommu=off) " <<<"${cmdline}"' \
+        "enable AMD-Vi/VT-d in firmware and drop any passthrough kernel argument"
+    check "Kernel lockdown (integrity)" 'grep -Eq "\[(integrity|confidentiality)\]" /sys/kernel/security/lockdown' \
+        "run setup-anticheat"
+    check "Kexec disabled" '[[ "$(cat /proc/sys/kernel/kexec_load_disabled)" == 1 ]]' "run setup-anticheat"
+    check "BPF LSM active" 'grep -q "\bbpf\b" /sys/kernel/security/lsm'
+    exit "${failed}"

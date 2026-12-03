@@ -81,8 +81,9 @@ mkdir -p /rpms
 cp "$SRC"/rpmbuild/RPMS/*/niri-*.rpm /rpms/
 ls -la /rpms
 
-# verify
-rpm -qlp /rpms/niri-*.rpm
+# verify (list once: grep -q quitting early would SIGPIPE rpm, failing the pipe under pipefail)
+files="$(rpm -qlp /rpms/niri-*.rpm)"
+echo "$files"
 for path in \
   /usr/bin/niri \
   /usr/bin/niri-session \
@@ -94,7 +95,7 @@ for path in \
   /usr/share/zsh/site-functions/_niri \
   /usr/share/fish/vendor_completions.d/niri.fish \
   /usr/share/licenses/niri/LICENSE; do
-  rpm -qlp /rpms/niri-*.rpm | grep -qxF "$path" || {
+  grep -qxF "$path" <<<"$files" || {
     echo "niri-spicy RPM is missing $path" >&2
     exit 1
   }
