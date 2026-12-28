@@ -9,6 +9,12 @@ dnf5 -y copr enable codifryed/CoolerControl
 dnf5 install -y coolercontrol liquidctl
 dnf5 -y copr disable codifryed/CoolerControl
 
+# Dux Calendar, Files and Edit: https://duxlabs.dev/docs/
+dnf5 -y copr enable duxlabs/dux-repo
+dnf5 install -y dux-calendar dux-files dux-edit
+dnf5 -y copr disable duxlabs/dux-repo
+systemctl --global enable dcal.service dfiles.service
+
 # Ghostty
 dnf5 install -y --nogpgcheck \
   --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' \
