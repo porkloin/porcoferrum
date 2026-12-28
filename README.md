@@ -9,6 +9,7 @@ Beyond that, adds a few non-flatpak'd apps that I prefer to use, including:
 - coolercontrol
 - ghostty
 - 1password + 1password-cli
+- dux calendar, dux files + dux edit
 
 [My niri settings](build_files/niri/porcoferrum.kdl) are layered over Zirconium's, and `niri-hdr on|off|toggle` switches HDR.
 
