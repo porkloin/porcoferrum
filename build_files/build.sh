@@ -13,6 +13,7 @@ dnf5 -y copr disable codifryed/CoolerControl
 dnf5 -y copr enable duxlabs/dux-repo
 dnf5 install -y dux-calendar dux-files dux-edit
 dnf5 -y copr disable duxlabs/dux-repo
+systemctl --global enable dcal.service dfiles.service
 
 # Ghostty
 dnf5 install -y --nogpgcheck \
