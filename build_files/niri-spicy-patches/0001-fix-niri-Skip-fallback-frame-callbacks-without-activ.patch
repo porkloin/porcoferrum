@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Etienne Robert <etiennerobert33@gmail.com>
+Date: Sun, 11 Oct 2026 14:56:42 +0200
+Subject: [PATCH] fix(niri): Skip fallback frame callbacks without active
+ monitors or outputs
+
+(cherry picked from commit bb38b7e14f8f7bbef6584cf263bf36b0044d63d3)
+---
+ src/niri.rs | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/niri.rs b/src/niri.rs
+index 5d37073b..027e1bbc 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -6054,6 +6054,10 @@ impl Niri {
+     }
+ 
+     pub fn send_frame_callbacks_on_fallback_timer(&mut self) {
++        if !self.monitors_active || self.output_state.is_empty() {
++            return;
++        }
++
+         let _span = tracy_client::span!("Niri::send_frame_callbacks_on_fallback_timer");
+ 
+         // Make up a bogus output; we don't care about it here anyway, just the throttling timer.
