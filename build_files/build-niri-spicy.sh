@@ -2,13 +2,15 @@
 # Builds losnoco spicy niri fork as an RPM
 set -xeuo pipefail
 
+# Both repos are archived, so these are the last commits of spicy-main and spicy-master.
 NIRI_REPO="https://github.com/losnoco/niri.git"
-NIRI_BRANCH="spicy-main"
+NIRI_REV="1bfaa833dce073d53d9db72c2c12a77f452864eb"
 SMITHAY_REPO="https://github.com/losnoco/smithay.git"
-SMITHAY_BRANCH="spicy-master"
+SMITHAY_REV="dba9452b7a75896f69a12f961096e8d70c3b1020"
 
 SRC="/usr/src/niri-spicy"
-SPEC="$(dirname "$(readlink -f "$0")")/niri-spicy.spec"
+CTX="$(dirname "$(readlink -f "$0")")"
+SPEC="$CTX/niri-spicy.spec"
 
 # build out of the image layer
 export CARGO_TARGET_DIR="/var/cache/niri-spicy-target"
@@ -39,8 +41,16 @@ dnf5 install -y \
 
 # spicy-main needs parallel clone of smithay
 mkdir -p "$SRC"
-git clone --depth 1 --branch "$SMITHAY_BRANCH" "$SMITHAY_REPO" "$SRC/smithay"
-git clone --depth 1 --branch "$NIRI_BRANCH" "$NIRI_REPO" "$SRC/niri"
+clone_rev() {
+  git init -q "$3"
+  git -C "$3" fetch --depth 1 "$1" "$2"
+  git -C "$3" checkout -q --detach FETCH_HEAD
+}
+clone_rev "$SMITHAY_REPO" "$SMITHAY_REV" "$SRC/smithay"
+clone_rev "$NIRI_REPO" "$NIRI_REV" "$SRC/niri"
+
+# Fixes from upstream niri that the fork never got
+git -C "$SRC/niri" apply --verbose "$CTX"/niri-spicy-patches/*.patch
 
 NIRI_COMMIT="$(git -C "$SRC/niri" rev-parse --short HEAD)"
 SMITHAY_COMMIT="$(git -C "$SRC/smithay" rev-parse --short HEAD)"
@@ -73,8 +83,8 @@ rpmbuild -bb \
   --define "niri_srcdir $SRC/niri" \
   --define "niri_targetdir $CARGO_TARGET_DIR" \
   --define "niri_compdir $COMPDIR" \
-  --define "niri_ref $NIRI_BRANCH@$NIRI_COMMIT" \
-  --define "smithay_ref $SMITHAY_BRANCH@$SMITHAY_COMMIT" \
+  --define "niri_ref spicy-main@$NIRI_COMMIT" \
+  --define "smithay_ref spicy-master@$SMITHAY_COMMIT" \
   "$SPEC"
 
 mkdir -p /rpms

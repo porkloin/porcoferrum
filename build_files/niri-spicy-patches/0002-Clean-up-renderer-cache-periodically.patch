@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Molodetskikh <yalterz@gmail.com>
+Date: Sun, 20 Dec 2026 22:40:55 +0300
+Subject: [PATCH] Clean up renderer cache periodically
+
+(cherry picked from commit a5920c9c3db8720074955276b87df7b1958ef9e2)
+[backport: keep the 1 second timer, add TtyGpuManager::cleanup_texture_cache]
+---
+ src/backend/mod.rs          |  9 +++++++++
+ src/backend/tty.rs          |  6 ++++++
+ src/backend/tty_renderer.rs |  7 +++++++
+ src/backend/winit.rs        |  6 ++++++
+ src/niri.rs                 | 17 +++++++++++++++++
+ 5 files changed, 45 insertions(+)
+
+diff --git a/src/backend/mod.rs b/src/backend/mod.rs
+index 00a290d1..ac3a55f1 100644
+--- a/src/backend/mod.rs
++++ b/src/backend/mod.rs
+@@ -247,6 +247,15 @@ impl Backend {
+         }
+     }
+ 
++    pub fn cleanup_texture_cache(&mut self) {
++        let _span = tracy_client::span!("Backend::cleanup_texture_cache");
++        match self {
++            Backend::Tty(tty) => tty.cleanup_texture_cache(),
++            Backend::Winit(winit) => winit.cleanup_texture_cache(),
++            Backend::Headless(_) => (),
++        }
++    }
++
+     pub fn ipc_outputs(&self) -> Arc<Mutex<IpcOutputMap>> {
+         match self {
+             Backend::Tty(tty) => tty.ipc_outputs(),
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 3bae6d10..63c5c6c3 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -2968,6 +2968,12 @@ impl Tty {
+         }
+     }
+ 
++    pub fn cleanup_texture_cache(&mut self) {
++        if let Err(err) = self.gpu_manager.cleanup_texture_cache() {
++            warn!("error cleaning up renderer cache: {err:?}");
++        }
++    }
++
+     pub fn get_gamma_size(&self, output: &Output) -> anyhow::Result<u32> {
+         let tty_state = output.user_data().get::<TtyOutputState>().unwrap();
+         let crtc = tty_state.crtc;
+diff --git a/src/backend/tty_renderer.rs b/src/backend/tty_renderer.rs
+index ac522799..7112ee62 100644
+--- a/src/backend/tty_renderer.rs
++++ b/src/backend/tty_renderer.rs
+@@ -723,6 +723,13 @@ impl TtyGpuManager {
+         }
+     }
+ 
++    pub fn cleanup_texture_cache(&mut self) -> anyhow::Result<()> {
++        match self {
++            TtyGpuManager::Gles(gpus) => gpus.cleanup_texture_cache().map_err(Into::into),
++            TtyGpuManager::Vulkan(gpus) => gpus.cleanup_texture_cache().map_err(Into::into),
++        }
++    }
++
+     pub fn early_import(
+         &mut self,
+         target: smithay::backend::drm::DrmNode,
+diff --git a/src/backend/winit.rs b/src/backend/winit.rs
+index 7f32053c..f244ea97 100644
+--- a/src/backend/winit.rs
++++ b/src/backend/winit.rs
+@@ -405,6 +405,12 @@ impl Winit {
+         }
+     }
+ 
++    pub fn cleanup_texture_cache(&mut self) {
++        if let Err(err) = self.backend.renderer().cleanup_texture_cache() {
++            warn!("error cleaning up renderer cache: {err:?}");
++        }
++    }
++
+     pub fn ipc_outputs(&self) -> Arc<Mutex<IpcOutputMap>> {
+         self.ipc_outputs.clone()
+     }
+diff --git a/src/niri.rs b/src/niri.rs
+index 027e1bbc..9a0ad4e2 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -291,6 +291,9 @@ pub struct Niri {
+     // When false, we're idling with monitors powered off.
+     pub monitors_active: bool,
+ 
++    // Whether to clean up the renderer cache at the end of this event loop iteration.
++    pub cleanup_renderer_cache: bool,
++
+     /// Whether the laptop lid is closed.
+     ///
+     /// Libinput guarantees that the lid switch starts in open state, and if it was closed during
+@@ -910,6 +913,12 @@ impl State {
+         #[cfg(feature = "dbus")]
+         self.niri.update_locked_hint();
+ 
++        // Clean up the renderer cache after everything else.
++        if self.niri.cleanup_renderer_cache {
++            self.niri.cleanup_renderer_cache = false;
++            self.backend.cleanup_texture_cache();
++        }
++
+         // Clear the time so it's fetched afresh next iteration.
+         self.niri.clock.clear();
+         self.niri.pointer_inactivity_timer_got_reset = false;
+@@ -3140,6 +3149,13 @@ impl Niri {
+                 Timer::from_duration(Duration::from_secs(1)),
+                 |_, _, state| {
+                     state.niri.send_frame_callbacks_on_fallback_timer();
++
++                    // Let's also clean up the texture cache here so DMA-BUFs don't build up
++                    // when some client keeps making new ones. Normally the cleanup runs during
++                    // rendering, but if there's no rendering for a while (for example, the monitors
++                    // are powered off), then buffers start building up.
++                    state.niri.cleanup_renderer_cache = true;
++
+                     TimeoutAction::ToDuration(Duration::from_secs(1))
+                 },
+             )
+@@ -3224,6 +3240,7 @@ impl Niri {
+             blocker_cleared_rx,
+             surface_barriers,
+             monitors_active: true,
++            cleanup_renderer_cache: false,
+             is_lid_closed: false,
+ 
+             devices: HashSet::new(),

@@ -2,7 +2,7 @@
 
 Gaming-oriented HDR-compatible fedora-bootc image with Niri desktop.
 
-Extends [Zirconium Jackrabbit](https://github.com/zirconium-dev/zirconium-jackrabbit) via [ublue image template](https://github.com/ublue-os/image-template), but replaces mainline Niri with the [niri spicy fork](https://github.com/losnoco/niri/tree/spicy), which adds HDR.
+Extends [Zirconium Jackrabbit](https://github.com/zirconium-dev/zirconium-jackrabbit) via [ublue image template](https://github.com/ublue-os/image-template), but replaces mainline Niri with the [niri spicy fork](https://github.com/losnoco/niri/tree/spicy-main), which adds HDR. The fork is archived, so it's pinned to its last commit, with [fixes from upstream niri](build_files/niri-spicy-patches) on top.
 
 Beyond that, adds a few non-flatpak'd apps that I prefer to use, including:
 
