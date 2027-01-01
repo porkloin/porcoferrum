@@ -1,0 +1,17 @@
+[Unit]
+Description=Grow the root filesystem into its partition
+# The Asahi installer expands the partition but not the filesystem in it.
+ConditionPathExists=/proc/device-tree/chosen/asahi,efi-system-partition
+ConditionPathExists=!/var/lib/porcoferrum/grown
+RequiresMountsFor=/var
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# /var is on the root filesystem. /sysroot is mounted read-only.
+ExecStart=/usr/lib/systemd/systemd-growfs /var
+ExecStartPost=/usr/bin/mkdir -p /var/lib/porcoferrum
+ExecStartPost=/usr/bin/touch /var/lib/porcoferrum/grown
+
+[Install]
+WantedBy=multi-user.target

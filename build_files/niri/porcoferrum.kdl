@@ -6,13 +6,6 @@
 // load before DMS's dms/outputs.kdl: here, not in ~/.config/niri/local.kdl. Absent means SDR.
 include optional=true "~/.config/niri/hdr.kdl"
 
-input {
-    touchpad {
-        // The DualSense's touchpad shows up as one; nothing else here has a touchpad.
-        off
-    }
-}
-
 layout {
     always-center-single-column
 }

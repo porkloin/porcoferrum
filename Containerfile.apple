@@ -1,0 +1,51 @@
+# porcoferrum for Apple Silicon Macs. Based on Zirconium because Jackrabbit is x86-only.
+ARG BASE_IMAGE=ghcr.io/zirconium-dev/zirconium:latest
+
+FROM scratch AS ctx
+COPY build_files /
+
+### MATERIA
+## Same version as Containerfile.
+FROM ${BASE_IMAGE} AS materia
+ARG MATERIA_VERSION=0.8.0
+ARG MATERIA_SHA256=a96d36b157262d3924cd4a2f66cfa43d96117f1f3d8667b7610fea526d8be5d9
+RUN set -eux; \
+    mkdir -p /tmp/materia/out; \
+    cd /tmp/materia; \
+    tarball="materia-v${MATERIA_VERSION}-arm64.tar.gz"; \
+    curl -fsSLO "https://github.com/stryan/materia/releases/download/v${MATERIA_VERSION}/$tarball"; \
+    echo "${MATERIA_SHA256}  $tarball" | sha256sum -c; \
+    tar -xzf "$tarball" -C out
+
+### NIRI-SPICY
+FROM ${BASE_IMAGE} AS niri-spicy
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+  --mount=type=cache,dst=/var/cache \
+  --mount=type=tmpfs,dst=/tmp \
+  /ctx/build-niri-spicy.sh
+
+FROM ${BASE_IMAGE}
+
+COPY image/ /
+COPY cosign.pub /etc/pki/containers/porcoferrum.pub
+COPY --from=materia /tmp/materia/out/bin/materia /usr/bin/materia
+COPY --from=materia /tmp/materia/out/man/ /usr/share/man/
+
+### APPLE HARDWARE
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+  --mount=type=cache,dst=/var/cache \
+  --mount=type=cache,dst=/var/log \
+  --mount=type=tmpfs,dst=/tmp \
+  /ctx/apple/hardware.sh
+
+### MODIFICATIONS
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+  --mount=type=bind,from=niri-spicy,source=/rpms,target=/niri-spicy-rpms \
+  --mount=type=cache,dst=/var/cache \
+  --mount=type=cache,dst=/var/log \
+  --mount=type=tmpfs,dst=/tmp \
+  /ctx/build.sh
+
+### LINTING
+RUN bootc container lint

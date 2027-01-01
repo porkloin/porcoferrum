@@ -20,6 +20,8 @@ export CARGO_HOME="/var/cache/niri-spicy-cargo"
 dnf5 install -y --nogpgcheck \
   --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' \
   terra-release terra-release-mesa
+# Terra's keys moved here, but its repo files still use the old path.
+ln -sf /usr/share/pki/rpm-gpg/RPM-GPG-KEY-terra* /etc/pki/rpm-gpg/
 dnf5 install -y \
   cargo \
   clang-devel \
