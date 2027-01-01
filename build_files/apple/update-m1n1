@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+# bootc doesn't update m1n1, U-Boot or the device trees on the EFI partition, so do it on the first boot after they
+# change. The new device trees apply from the next restart.
+set -euo pipefail
+
+stamp=/var/lib/porcoferrum/m1n1
+current="$(uname -r) $(rpm -q m1n1 uboot-images-armv8 | tr '\n' ' ')"
+[[ "$(cat "${stamp}" 2>/dev/null)" != "${current}" ]] || exit 0
+
+# gzip fails on files dated 1970, as everything in an ostree deployment is, so use a fresh copy.
+U_BOOT="$(mktemp)"
+trap 'rm -f "${U_BOOT}"' EXIT
+cat /usr/share/uboot/apple_m1/u-boot-nodtb.bin > "${U_BOOT}"
+export U_BOOT
+update-m1n1
+
+mkdir -p "$(dirname "${stamp}")"
+echo "${current}" > "${stamp}"

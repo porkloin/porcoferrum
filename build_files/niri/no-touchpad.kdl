@@ -1,0 +1,6 @@
+// x86 image only. The DualSense's touchpad shows up as one; nothing else there has a touchpad.
+input {
+    touchpad {
+        off
+    }
+}

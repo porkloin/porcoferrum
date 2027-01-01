@@ -1,0 +1,131 @@
+---
+name: Build Apple Silicon image
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Containerfile.apple"
+      - "apple-installer/**"
+      - "build_files/**"
+      - "image/**"
+      - ".github/workflows/build-apple.yml"
+  schedule:
+    - cron: "05 11 * * 1" # Mondays, after Zirconium's and Asahi's own builds
+  push:
+    branches:
+      - main
+    paths:
+      - "Containerfile.apple"
+      - "apple-installer/**"
+      - "build_files/**"
+      - "image/**"
+      - ".github/workflows/build-apple.yml"
+  workflow_dispatch:
+    inputs:
+      installer:
+        description: "Also build the macOS installer package and replace the apple-installer release"
+        type: boolean
+        default: false
+
+env:
+  IMAGE: "ghcr.io/porkloin/porcoferrum"
+  TAG: "apple"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and push image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+
+      - name: Build image
+        run: |
+          sudo podman build --pull=newer \
+            --label containers.bootc=1 \
+            --label org.opencontainers.image.title=porcoferrum \
+            --label "org.opencontainers.image.description=porcoferrum for Apple Silicon Macs" \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label "org.opencontainers.image.version=${TAG}.$(date -u +%Y%m%d)" \
+            --tag "${IMAGE}:${TAG}" --file Containerfile.apple .
+
+      - name: Login to GitHub Container Registry
+        if: env.PUBLISH == 'true'
+        run: echo "${{ github.token }}" | sudo podman login ghcr.io --username "${{ github.actor }}" --password-stdin
+
+      - name: Push image
+        if: env.PUBLISH == 'true'
+        id: push
+        run: |
+          for tag in "${TAG}" "${TAG}.$(date -u +%Y%m%d)"; do
+            sudo podman push --digestfile /tmp/digest "${IMAGE}:${TAG}" "${IMAGE}:${tag}"
+          done
+          echo "digest=$(cat /tmp/digest)" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Cosign
+        if: env.PUBLISH == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v2.6.1"
+
+      - name: Sign image
+        if: env.PUBLISH == 'true'
+        run: |
+          echo "${{ github.token }}" | cosign login ghcr.io --username "${{ github.actor }}" --password-stdin
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY "${IMAGE}@${{ steps.push.outputs.digest }}"
+        env:
+          COSIGN_EXPERIMENTAL: false
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+
+  installer:
+    name: Build installer package
+    needs: image
+    if: github.event_name == 'workflow_dispatch' && inputs.installer && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      packages: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo apt-get update && sudo apt-get install -y btrfs-progs dosfstools zip
+          df -h /
+
+      - name: Build package
+        run: |
+          sudo podman pull "${IMAGE}:${TAG}"
+          sudo apple-installer/build.sh "${IMAGE}:${TAG}" output
+
+      - name: Publish release
+        run: |
+          gh release delete apple-installer --yes --cleanup-tag || true
+          gh release create apple-installer output/SHA256SUMS output/installer_data.json output/porcoferrum.zip.* \
+            apple-installer/install.sh --target "${GITHUB_SHA}" --prerelease --title "Apple Silicon installer" \
+            --notes "Untested: nobody has installed this on a Mac yet. See the README's Apple Silicon section."
+        env:
+          GH_TOKEN: ${{ github.token }}

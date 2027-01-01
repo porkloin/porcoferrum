@@ -1,0 +1,22 @@
+[Unit]
+Description=Create the first user
+ConditionPathExists=!/var/lib/porcoferrum/firstboot
+RequiresMountsFor=/var
+After=systemd-user-sessions.service plymouth-quit-wait.service
+Before=greetd.service getty@tty1.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/bin/plymouth quit
+ExecStart=/usr/libexec/porcoferrum/firstboot
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal+console
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=graphical.target

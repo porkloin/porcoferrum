@@ -30,6 +30,31 @@ To set it up:
 `setup-anticheat` turns on kernel lockdown. Lockdown blocks hibernation, unsigned drivers and undervolting tools.
 `zjust disable-anticheat` turns it off.
 
+## Apple Silicon
+
+`ghcr.io/porkloin/porcoferrum:apple` is an experimental arm64 image for Apple Silicon Macs. It's built from Zirconium's
+arm64 image with the kernel, boot files and drivers from [Fedora Asahi Remix](https://asahilinux.org/fedora/). It
+doesn't include Steam, the other Jackrabbit extras, CoolerControl, or the Secure Boot and Easy Anti-Cheat setup.
+
+**It's untested: nobody has installed or booted it on a Mac yet.** Support varies between Macs, and niri needs a working
+GPU driver. Check [Asahi's feature support](https://asahilinux.org/docs/platform/feature-support/overview/) for yours
+before installing.
+
+To install it beside macOS with the [Asahi Linux installer](https://github.com/AsahiLinux/asahi-installer):
+
+1. Back up the Mac.
+2. In macOS, run this and follow the prompts:
+
+   ```sh
+   curl -fsSL https://github.com/porkloin/porcoferrum/releases/download/apple-installer/install.sh | sh
+   ```
+
+3. Create your user on the first boot.
+
+After a kernel update, restart twice. The first restart updates the device trees and the second one uses them.
+
+To publish a new installer, run the "Build Apple Silicon image" workflow with the installer option on.
+
 ## Image signature
 
 Updates must be signed with `cosign.pub`. Existing installs switch once:

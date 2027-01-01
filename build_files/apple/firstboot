@@ -1,0 +1,22 @@
+#!/usr/bin/bash
+# The Asahi installer doesn't create a user, so ask for one on the first boot.
+set -uo pipefail
+
+done_file=/var/lib/porcoferrum/firstboot
+finish() { mkdir -p "$(dirname "${done_file}")"; touch "${done_file}"; exit 0; }
+
+# Skip if there's already a user, for example after `bootc switch`.
+awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd && finish
+
+clear
+echo "Welcome to porcoferrum. Create your user, who will be an administrator."
+echo
+until
+  read -rp "Username: " user
+  [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Lowercase letters, digits, - and _ only."; false; }
+do :; done
+read -rp "Computer name [porcoferrum]: " host
+hostnamectl set-hostname "${host:-porcoferrum}" || echo "Couldn't set that name; change it later with hostnamectl."
+useradd --create-home --groups wheel "${user}" || exit 1
+until passwd "${user}"; do :; done
+finish

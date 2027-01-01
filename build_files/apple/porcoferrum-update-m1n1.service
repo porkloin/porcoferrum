@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh m1n1 and device trees for the running kernel
+# Only set when m1n1 booted the machine
+ConditionPathExists=/proc/device-tree/chosen/asahi,efi-system-partition
+RequiresMountsFor=/var
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/porcoferrum/update-m1n1
+
+[Install]
+WantedBy=multi-user.target

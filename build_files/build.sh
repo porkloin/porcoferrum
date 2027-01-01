@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -xeuo pipefail
 
-# Spicy fork from the niri-spicy stage
-dnf5 install -y /niri-spicy-rpms/niri-*.rpm
+ARCH="$(uname -m)"
+
+# Spicy fork from the niri-spicy stage. On arm64, dnf5 needs the flag to replace Zirconium's niri.
+dnf5 install -y --allow-vendor-change /niri-spicy-rpms/niri-*.rpm
 rpm -q niri --qf '%{NAME} %{VERSION}-%{RELEASE}\n' | grep spicy
 
-dnf5 -y copr enable codifryed/CoolerControl
-dnf5 install -y coolercontrol liquidctl
-dnf5 -y copr disable codifryed/CoolerControl
+if [[ "${ARCH}" == x86_64 ]]; then
+  dnf5 -y copr enable codifryed/CoolerControl
+  dnf5 install -y coolercontrol liquidctl
+  dnf5 -y copr disable codifryed/CoolerControl
+fi
 
 # Dux Calendar, Files and Edit: https://duxlabs.dev/docs/
 dnf5 -y copr enable duxlabs/dux-repo
@@ -69,7 +73,25 @@ groupadd -g 1500 onepassword
 groupadd -g 1501 onepassword-mcp
 groupadd -g 1502 onepassword-cli
 mkdir -p /var/opt
-dnf5 install -y 1password 1password-cli
+if [[ "${ARCH}" == x86_64 ]]; then
+  dnf5 install -y 1password 1password-cli
+else
+  # The arm64 repo only has the CLI; the app comes as a signed tarball.
+  dnf5 install -y 1password-cli
+  tarball=1password-latest.tar.gz
+  for f in "${tarball}" "${tarball}.sig"; do
+    curl -fsSL --retry 3 -o "/tmp/${f}" "https://downloads.1password.com/linux/tar/stable/aarch64/${f}"
+  done
+  export GNUPGHOME=/tmp/1password-gnupg
+  mkdir -m 700 "${GNUPGHOME}"
+  curl -fsSL https://downloads.1password.com/linux/keys/1password.asc | gpg --batch --import
+  gpg --batch --status-fd 1 --verify "/tmp/${tarball}.sig" "/tmp/${tarball}" > /tmp/1password-verify
+  grep -F 'VALIDSIG 3FEF9748469ADBE15DA7CA80AC2D62742012EA22' /tmp/1password-verify
+  unset GNUPGHOME
+  mkdir /var/opt/1Password
+  tar -xzf "/tmp/${tarball}" -C /var/opt/1Password --strip-components=1 --no-same-owner
+  /var/opt/1Password/after-install.sh
+fi
 rm /etc/yum.repos.d/1password.repo
 mv /var/opt/1Password /usr/lib/1Password
 echo 'L /opt/1Password - - - - /usr/lib/1Password' > /usr/lib/tmpfiles.d/1password.conf
@@ -121,6 +143,10 @@ EOF
 install -Dm644 /ctx/niri/porcoferrum.kdl /usr/share/porcoferrum/niri/porcoferrum.kdl
 mkdir -p /etc/niri
 echo 'include "/usr/share/porcoferrum/niri/porcoferrum.kdl"' > /etc/niri/local.kdl
+if [[ "${ARCH}" == x86_64 ]]; then
+  install -Dm644 /ctx/niri/no-touchpad.kdl /usr/share/porcoferrum/niri/no-touchpad.kdl
+  echo 'include "/usr/share/porcoferrum/niri/no-touchpad.kdl"' >> /etc/niri/local.kdl
+fi
 install -Dm755 /ctx/niri/niri-hdr /usr/bin/niri-hdr
 
 test -x /usr/bin/materia
